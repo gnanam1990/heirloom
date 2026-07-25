@@ -310,3 +310,42 @@ veto strictly cancel any pending fast-track, wired into Invariant 1's coverage
 and its stateful test — *before* any implementation. Absent that, it stays cut.
 
 Recorded in `docs/PRD.md` §4: SHOULD-9 is marked cut with a pointer here.
+
+## Q14 — 🟡 OPEN — how should the services tell an agent vault from a human one?
+
+**Found:** the agent-treasury proof (`docs/addresses.md` → "Services do not yet
+serve the agent recipe") establishes that the contract half of SHOULD-10 works
+but the operator-facing half does not: reminders go to `ownerChatId`, which for
+an agent vault is the agent itself, and no operator role exists in the services.
+The fix — notify the *operator* when a fleet agent goes silent — needs the
+services to branch on vault type in `maybeNotify` (`services/src/indexer.ts`).
+But `HeirloomVault` is one contract; an agent vault and a human vault are the
+same bytecode with different config, so the services have no built-in way to tell
+them apart. **How should they?**
+
+Two options, neither chosen:
+
+- **(a) An off-chain `kind: 'agent' | 'human'` field in the store**
+  (`services/src/store.ts` `VaultRecord`). Simple and explicit — set once when
+  the vault is registered, read directly in `maybeNotify`. The real cost: it is
+  an **assertion the chain does not verify.** This would be the *first place in
+  this repo where a service claim is not chain-derived* — every other thing the
+  indexer acts on is read back from the vault's own getters. A wrong or stale
+  `kind` flag silently routes notifications to the wrong party, and nothing
+  on-chain would contradict it. That is a genuine departure from "the chain is
+  the source of truth," not a free convenience field.
+
+- **(b) Derive it from on-chain shape** — treat a vault as agent-like when it has
+  a **single terminal beneficiary** *and* a **ladder measured in seconds or
+  minutes rather than days**. Stays chain-derived, no unverified assertion. But
+  it is a **heuristic, not a proof**: a human owner could legitimately configure
+  a vault exactly this way (one heir, an aggressive ladder), and the services
+  would misclassify it. The presence of a **bound operator contact** (once the
+  store can hold one — itself part of the outstanding work) could serve as a
+  secondary signal to disambiguate, but that is off-chain again and only
+  available after an operator has linked.
+
+**This question gates the operator-notification work.** The branch in
+`maybeNotify` that would route alerts to the operator instead of the owner cannot
+be written until this is decided — the branch condition *is* the answer to this
+question. No service code should be written before it is resolved.

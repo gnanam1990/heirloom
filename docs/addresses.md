@@ -214,7 +214,15 @@ assisted-claim proof transactions.
 
 ---
 
-## Agent-treasury proof (SHOULD-10) — **DEMO-ONLY, already claimed**
+## Agent-treasury proof (SHOULD-10) — **PARTIALLY DELIVERED, DEMO-ONLY**
+
+> **SHOULD-10 is the contract half only.** PRD SHOULD-10 is "agent watchdog —
+> agent-wallet heartbeat stops → treasury auto-returns to operator; **fleet
+> cleanup for AI-agent operators**." The on-chain payout path is proven (below);
+> the operator-facing half — the services that would actually *tell an operator*
+> a fleet agent went silent — is **not built and does not yet work** (see
+> [Services do not yet serve the agent recipe](#services-do-not-yet-serve-the-agent-recipe)).
+> Do not read this as SHOULD-10 complete.
 
 > **Not a safety net.** Seconds-scale ladder; anyone can walk it to `Claimable`
 > in four minutes. It exists purely to prove that the **existing** contract, with
@@ -292,3 +300,42 @@ heartbeat resuming after a hiccup resets the clock before any payout. This demo
 deliberately uses seconds so the cascade is watchable; it is **not** a template
 for real durations. The seconds-scale ladder is what makes the proof fast, and
 also exactly what would make a real deployment dangerous.
+
+### Services do not yet serve the agent recipe
+
+The on-chain proof above establishes two things and nothing more: the **contract
+layer needs no change** to express an agent treasury, and the **payout path
+works** — when the agent goes silent the ladder reaches `Claimable` and a
+permissionless `claim` returns the treasury to the operator (steps 1–8, balances
+verified on-chain).
+
+What it does **not** establish is the operator-facing half of SHOULD-10 — "fleet
+cleanup for AI-agent operators." The off-chain services (`services/src/`) do not
+yet serve the agent recipe. Findings, verified against the code:
+
+- **The indexer works for observation.** `watchedVaults` (`services/src/config.ts`)
+  is just a list of addresses; the indexer computes ladder state for an agent
+  vault with no owner assumption. That half is fine.
+- **Reminders go to the wrong party.** `maybeNotify` in
+  `services/src/indexer.ts` delivers only to `rec.ownerChatId`. For an agent
+  vault the owner *is the agent* — **the party presumed dead** — so the
+  "your vault has not seen you… send `/alive`" reminder
+  (`services/src/telegram.ts` `reminderMessage`) is addressed to, and delivered
+  to, the silent agent's own linked chat. The operator, who is the one that needs
+  to know a fleet agent stopped, is never contacted.
+- **No operator role exists anywhere.** `VaultRecord` has exactly two contact
+  fields, `ownerChatId?` and `heirEmails?` (`services/src/store.ts`); there is no
+  `operatorChatId`, no notify-list, no role split. `/link` binds the sender as
+  `ownerChatId` (`services/src/server.ts`) and `vaultByChatId`
+  (`services/src/store.ts`) is a strict 1:1 owner lookup — an operator who linked
+  the vault would be misrecorded as its owner. `/alive` returns an owner-signed
+  heartbeat deep-link (`heartbeat()` is `onlyOwner`), which an operator can
+  neither send nor has any reason to send for an agent. **No part of the store,
+  bot, or reminder logic can represent or notify an operator distinct from the
+  owner.**
+
+So the services would *run* against the agent vault but would notify the dead
+agent instead of the operator. The operator-notification work is outstanding and
+is gated by the open question below (how the services should even tell an agent
+vault from a human one) — see `docs/OPEN-QUESTIONS.md` Q14. No service code has
+been written; these are findings only.

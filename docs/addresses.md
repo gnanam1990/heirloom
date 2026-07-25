@@ -211,3 +211,84 @@ assisted-claim proof transactions.
    --verifier-url https://testnet.arcscan.app/api` works; both vaults verified.
 5. **Gas price observed ~20.9 gwei effective** against a ~40.9 gwei estimate, so
    forge's estimate was roughly 2x conservative.
+
+---
+
+## Agent-treasury proof (SHOULD-10) — **DEMO-ONLY, already claimed**
+
+> **Not a safety net.** Seconds-scale ladder; anyone can walk it to `Claimable`
+> in four minutes. It exists purely to prove that the **existing** contract, with
+> no change, expresses an agent treasury.
+
+This is the SHOULD-10 "agent watchdog" — **not a new feature**. It is the same
+`HeirloomVault`, deployed with a different configuration: `owner` = the agent
+wallet, and the operator as the **sole terminal beneficiary** on a short ladder.
+When the agent stops heartbeating, the ladder reaches `Claimable` and the
+operator receives the treasury. No `.sol` was changed to produce this; it was
+deployed straight from the compiled `HeirloomVault` artifact via
+`cast --create` with hand-encoded `InitParams` (the stock deploy script hardcodes
+three beneficiaries, so it could not express a single-beneficiary vault).
+
+| Field | Value |
+|---|---|
+| Address | [`0xaa771a18dca87734793e73348f5de740d0ee3e57`](https://testnet.arcscan.app/address/0xaa771a18dca87734793e73348f5de740d0ee3e57) |
+| Deploy tx | [`0x32ab54f5…a7cfb524`](https://testnet.arcscan.app/tx/0x32ab54f5e74de87f1ff57ed1cf5cca520ace5ce4334b61aef18410d6a7cfb524) |
+| Block | `53585680` |
+| Gas used | `3,957,934` |
+| Deploy method | **`cast --create` with hand-encoded `InitParams`** — deliberately NOT the standard `script/DeployHeirloom.s.sol`. That script hardcodes exactly three beneficiaries (`new T.Beneficiary[](3)`), so a genuine single-beneficiary agent config cannot go through it. Anyone reproducing this must deploy the same way, or extend the deploy script to take a variable-length beneficiary list. This is a finding in its own right: **the stock deploy script cannot express the agent-treasury recipe.** |
+| Ladder | **60 / 120 / 180 / 240 seconds** (agent-scale, not human-scale) |
+| owner (agent) | `0x918E93fA…a84FE0bC` |
+| beneficiaries | **1** — operator `0x52d2Fe1d…959a9c35`, window `0` (terminal) |
+| guardians / threshold | `[operator]` · 1-of-1 |
+| Source verification | ⏳ **pending — not failed, not skipped.** The source is verifiable; the explorer was simply down. `forge verify-contract` returned HTTP `503` ("Service Temporarily Unavailable") from testnet.arcscan.app at run time, and the explorer's read endpoint was 503 as well — so nothing about this contract's source is in question. The **identical source** (`HeirloomVault.sol`, solc `0.8.26`, same compiled artifact) is already verified on the production and demo vaults above, which fixes the source↔bytecode correspondence for this exact code. Re-run `forge verify-contract` for this instance once the explorer is back. |
+
+### Lifecycle — every value read back on-chain
+
+`state()` and block timestamps below are the values actually read, not asserted.
+The ladder clock is measured from the agent's heartbeat (step 3), `T0 =
+1784981852`.
+
+| # | Step | Tx / observation | Block | Gas |
+|---|---|---|---|---|
+| 1 | `approve` 1 USDC (deployer) | [`0xb76b38ac…021553fe`](https://testnet.arcscan.app/tx/0xb76b38acdb0c1085602b11889a2d79ddfd1e291f14ec8226afa795e6021553fe) | 53585914 | 55,438 |
+| 2 | `deposit(1000000)` — vault funded, `totalAssets = 1000000` | [`0xe0ed0ebc…f06d34f625`](https://testnet.arcscan.app/tx/0xe0ed0ebc063a626bec8c619157ca183bbf23231d5f15aedd402cb0f06d34f625) | 53585922 | 55,329 |
+| 3 | **agent `heartbeat()`** → `state = Active`, clock reset (T0) | [`0x1cc78969…570cf10c`](https://testnet.arcscan.app/tx/0x1cc78969f6aa400750b7b5ca15607c14b5e358a72600d35a5466e0a9570cf10c) | 53585941 | 41,540 |
+| 4 | **+60 s → `Nagging`** | block ts `1784981918` | — | — |
+| 5 | **+120 s → `GuardianAlert`** | block ts `1784981980` | — | — |
+| 6 | **+180 s → `CareMode`** | block ts `1784982040` | — | — |
+| 7 | **+240 s → `Claimable`**, `activeTier() == 0`, payee == operator (exact match verified) | block ts `1784982100` | — | — |
+| 8 | **`claim(0)` called by the KEEPER** `0x9031848b…7e373e16` — no role on this vault | [`0xc9c2396c…c39055c`](https://testnet.arcscan.app/tx/0xc9c2396cf846d9fd67a9977a5c8791937891111d67567952ccc25e037c39055c) | 53586452 | 100,268 |
+
+Measured balances around step 8 (6dp USDC):
+
+```
+operator  0x52d2Fe1d…   0        -> 1000000   +1.000000 USDC (the treasury, returned)
+keeper    0x9031848b…   30000    ->   27539   -2461 (gas) — gained nothing
+vault                   1000000  ->       0   state Claimed
+```
+
+The keeper is not the operator, not the agent, and not a guardian — confirmed
+on-chain (`isGuardian(keeper) == false`; keeper ≠ operator ≠ agent ≠ care
+guardian). A third party triggered the payout, it landed at the operator, and
+the keeper ended **strictly poorer** for the gas. That is the whole proof:
+SHOULD-10 needs no contract change (invariant 4 keeps the destination fixed;
+Q11's permissionless `claim` lets any keeper trigger the return).
+
+### What this proof does NOT show
+
+**It does not distinguish a dead agent from a merely paused or rate-limited
+one.** The vault has exactly one signal — silence — and it cannot tell *why* the
+agent went quiet. A transient outage looks identical to a decommissioned agent,
+and this seconds-scale demo ladder makes that failure trivial to trigger: an
+agent that stalls for four minutes (a deploy, a rate-limit backoff, a dependency
+hiccup) would reach `Claimable` and have its treasury returned while it is still
+perfectly alive.
+
+The mitigation is entirely in the **ladder durations**, and it is the operator's
+responsibility, not the contract's. A real agent watchdog must set the ladder
+comfortably longer than the agent's worst plausible transient outage — hours or
+days between rungs, not seconds — with the tier-0 window wide enough that a
+heartbeat resuming after a hiccup resets the clock before any payout. This demo
+deliberately uses seconds so the cascade is watchable; it is **not** a template
+for real durations. The seconds-scale ladder is what makes the proof fast, and
+also exactly what would make a real deployment dangerous.

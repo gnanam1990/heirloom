@@ -235,7 +235,7 @@ three beneficiaries, so it could not express a single-beneficiary vault).
 | Deploy tx | [`0x32ab54f5…a7cfb524`](https://testnet.arcscan.app/tx/0x32ab54f5e74de87f1ff57ed1cf5cca520ace5ce4334b61aef18410d6a7cfb524) |
 | Block | `53585680` |
 | Gas used | `3,957,934` |
-| Deploy method | **`cast --create` with hand-encoded `InitParams`** — deliberately NOT the standard `script/DeployHeirloom.s.sol`. That script hardcodes exactly three beneficiaries (`new T.Beneficiary[](3)`), so a genuine single-beneficiary agent config cannot go through it. Anyone reproducing this must deploy the same way, or extend the deploy script to take a variable-length beneficiary list. This is a finding in its own right: **the stock deploy script cannot express the agent-treasury recipe.** |
+| Deploy method | This vault was **hand-encoded** — deployed via `cast --create` with an ABI-encoded `InitParams`, because the standard `script/DeployHeirloom.s.sol` hardcodes exactly three beneficiaries (`new T.Beneficiary[](3)`) and cannot express a single-beneficiary agent config. That remains a finding in its own right: **the stock human-heir deploy script cannot express the agent-treasury recipe.** Reproduction is now scripted: **`script/DeployAgentVault.s.sol`** is a dedicated agent-treasury deploy (env-driven, namespaced `HEIRLOOM_AGENT_*` so it can't be confused with the human-heir vars), and its `abi.encode(InitParams)` was verified **byte-identical to this deployment** (928 bytes, exact match) with the same inputs. The human-heir script and its env interface are left untouched. |
 | Ladder | **60 / 120 / 180 / 240 seconds** (agent-scale, not human-scale) |
 | owner (agent) | `0x918E93fA…a84FE0bC` |
 | beneficiaries | **1** — operator `0x52d2Fe1d…959a9c35`, window `0` (terminal) |

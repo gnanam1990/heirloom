@@ -225,3 +225,88 @@ increasing; two blocks may share a timestamp.
 boundaries (`>=` for "has elapsed", `<=` for "still open") and is tested at the
 exact boundary timestamp, so equal-timestamp blocks never flip a decision
 mid-window. No logic anywhere depends on `t2 > t1` strictly.
+
+---
+
+## Q12 — ✅ RESOLVED (b) — new features apply to new vaults only
+
+**Found:** design spike over the unbuilt PRD §4 items (MUST-4 and SHOULD 7–10).
+`HeirloomVault` is immutable by design — no proxy, no upgrade path; all config
+(owner, guardians, threshold, beneficiaries, ladder, care rules) is set in the
+constructor and thereafter mutable only through the 7-day config guard. This is
+a deliberate anti-theft property: there is no admin, no implementation slot, and
+nothing a compromised key can point at a new implementation.
+
+The cost of that property: any feature that needs a **contract change** — pause
+declarations (SHOULD-8), or any future on-chain logic — cannot reach a vault that
+is already deployed. An owner holding a live, funded vault would be stuck on the
+version they deployed.
+
+The two options considered were:
+
+- **(a) A migration helper.** A deploy-time / off-chain tool that reads an old
+  vault's full config from its public getters and deploys a fresh vault with the
+  same config plus the new feature, after which the owner moves the balance
+  across (withdraw from old → deposit to new; funds only ever move by the owner's
+  own key). Preserves the configuration, not the address — which is fine, because
+  beneficiaries and guardians are plain addresses re-registered on the new vault,
+  and nothing external is keyed to the old vault address except the owner's own
+  records. Cost: real tooling, plus a window where two vaults exist and the owner
+  must complete the move.
+
+- **(b) Document that new features apply only to new vaults.** Existing vaults
+  stay exactly as deployed; an owner who wants a new capability deploys a fresh
+  vault and configures it from scratch. No tooling, no migration surface, no new
+  code path that touches an existing vault's funds. Cost: existing owners are
+  frozen at their deploy-time feature set.
+
+**Decision — (b).** This is a testnet product with no real owners and no real
+funds, so there is nothing to migrate: a vault that wants a new on-chain feature
+is simply redeployed. No migration helper will be built. Each future
+contract-change feature is therefore a new vault version, not an upgrade of an
+existing one.
+
+**Scope of this decision:** it holds precisely *because* there are no real
+owners. The trigger to revisit is a mainnet launch with funded vaults — at that
+point an owner cannot be told "redeploy," and option (a) would have to be built
+and tested before shipping the first contract-change feature to anyone who could
+later want to move. Recorded so that condition is explicit, not rediscovered.
+
+---
+
+## Q13 — ✅ CUT — SHOULD 9 fast-track is removed from scope
+
+**Found:** PRD §4 SHOULD-9 — a fast-track where an M-of-N guardian vote triggers
+early release (the cascade opens before the ladder's `claimableAfter` elapses),
+behind a 7-day delay and always owner-vetoable.
+
+**Decision — CUT on the merits, not deferred for time.** This is not a
+scheduling call and should not be read as one; the feature is rejected because it
+weakens the guardian model, and it stays rejected until that objection is
+answered:
+
+- **It contradicts the strongest claim in the guardian model.** PRD §6's attack
+  table states guardians "can't move funds, only propose rotation" — the M-of-N
+  circle can change the lock but never reach the money. Fast-track hands a
+  guardian majority a path to *move funds*: a vote plus a delay makes the vault
+  Claimable, and since `claim()` is permissionless (Q11) the funds then flow to
+  the beneficiaries. That is a guardian majority moving funds, which is exactly
+  what §6 promises they cannot do.
+
+- **It threatens Invariant 1** (owner activity always resets to Active — the
+  anti-false-death core). A guardian majority plus 7 days could push a *live*
+  owner's vault to Claimable and distribute their funds. The only thing standing
+  between guardian collusion and that outcome would be the owner's veto — so a
+  correct fast-track would have to extend Invariant 1 to guarantee that an owner
+  heartbeat or veto cancels a pending fast-track. The design spike over the
+  unbuilt items surfaced this precisely.
+
+- It is a **SHOULD**, not a MUST. The cost — weakening the guardian model and
+  enlarging the surface Invariant 1 must defend — is not worth the benefit.
+
+**If ever revisited:** the reopening condition is a design that provably keeps
+guardians unable to move funds — most plausibly by making an owner heartbeat or
+veto strictly cancel any pending fast-track, wired into Invariant 1's coverage
+and its stateful test — *before* any implementation. Absent that, it stays cut.
+
+Recorded in `docs/PRD.md` §4: SHOULD-9 is marked cut with a pointer here.

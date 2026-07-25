@@ -69,7 +69,7 @@ Each tier gets a claim window; unclaimed → cascade continues.
 6. Care mode — category-limited monthly allowance for a guardian at tier 3 (bills/medical), instantly revoked by owner activity.
 7. Encrypted legacy notes — messages decryptable only on successful claim (practical: off-chain asset map; personal: goodbyes).
 8. Pause declarations — pre-announced unreachable periods (travel, hospital) freeze the clock.
-9. Fast-track — M-of-N guardian vote triggers early release with a 7-day delay, always owner-vetoable.
+9. ~~Fast-track — M-of-N guardian vote triggers early release with a 7-day delay, always owner-vetoable.~~ **CUT** (not deferred) — it would give a guardian majority a path to move funds, contradicting §6's "guardians can't move funds, only propose rotation," and it threatens Invariant 1. See `docs/OPEN-QUESTIONS.md` Q13. Kept in the list as a record of what was considered and rejected.
 10. Agent watchdog — agent-wallet heartbeat stops → treasury auto-returns to operator; fleet cleanup for AI-agent operators.
 
 **COULD:** Shamir shard registry (3-of-5 backup integration) · duress PIN with decoy balance + freeze · multi-wallet asset inventory for heirs · org mode (founder → co-founder multisig → board cascade) · reverse-Heirloom pension streams (heartbeat continues payments; silence stops them and starts survivor benefits).

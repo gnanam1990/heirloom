@@ -2,13 +2,24 @@
  * Heir claim links.
  *
  * A claim link is a signed capability to *see* a claim page — it is NOT a
- * bearer token for the money. Possession of a link never moves funds, because
- * the contract requires `msg.sender == beneficiaries[tier].payee`
- * (HeirloomVault.sol:219). Even a leaked link can at most show a stranger a
- * page saying "this vault is claimable by 0x…".
+ * bearer token for the money. A leaked link is still not a theft, but the reason
+ * changed with Q11, and the old reason no longer holds: it is NOT that only the
+ * beneficiary may call `claim()`.
  *
- * That property is deliberate and worth preserving in any redesign: it means a
- * forwarded email, a leaked log line, or a shoulder-surfed URL is not a theft.
+ * Since Q11 `claim(tier)` is PERMISSIONLESS — anyone, including a link-holder,
+ * may trigger it. (Verified against the deployed contract: no caller check
+ * exists in HeirloomVault.claim(), and the on-chain assisted-claim receipt in
+ * docs/addresses.md shows a non-beneficiary helper calling claim() successfully.)
+ *
+ * What makes a leaked link harmless is that the DESTINATION is fixed, not the
+ * caller. The contract sends funds to `_beneficiaries[tier].payee`, read from
+ * storage (HeirloomVault.sol:253), and no caller can name, influence, or
+ * redirect it. So the worst a stranger with a link can do is pay the gas to send
+ * the registered heir their own inheritance — they gain nothing and cannot point
+ * the money anywhere new.
+ *
+ * That property is deliberate and worth preserving in any redesign: a forwarded
+ * email, a leaked log line, or a shoulder-surfed URL is not a theft.
  */
 import {createHmac, timingSafeEqual, randomBytes} from 'node:crypto';
 
